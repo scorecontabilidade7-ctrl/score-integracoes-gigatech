@@ -1,0 +1,58 @@
+id: oficina_to_supabase
+namespace: oficina.automacoes
+description: Orquestrador Multi-tenant do Oficina Inteligente (Garage 06 e futuras oficinas)
+
+inputs:
+  - id: mes
+    type: STRING
+    required: false
+    description: "Mês alvo (MM/YYYY ou 1-12). Deixe vazio para mês atual (+ mês anterior até dia 5)."
+  - id: ano
+    type: INT
+    required: false
+    description: "Ano (ex: 2026) quando informado apenas o número do mês."
+  - id: cliente_id
+    type: STRING
+    required: false
+    description: "UUID da loja em oficina_clientes_config. Deixe vazio ou TODOS para rodar todas."
+    defaults: "TODOS"
+
+# Horários configurados de segunda a sábado (fácil edição abaixo)
+triggers:
+  - id: morning_schedule
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "30 8 * * 1-6" # Segunda a sábado às 08:30
+    timezone: America/Sao_Paulo
+  - id: afternoon_schedule
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 16 * * 1-6" # Segunda a sábado às 16:00
+    timezone: America/Sao_Paulo
+  - id: webhook_trigger
+    type: io.kestra.plugin.core.trigger.Webhook
+    key: "OFICINA_EXTRACT_KEY"
+
+tasks:
+  - id: working_dir
+    type: io.kestra.plugin.core.flow.WorkingDirectory
+    tasks:
+      - id: clone_repo
+        type: io.kestra.plugin.git.Clone
+        url: "https://github.com/scorecontabilidade7-ctrl/score-integracoes-gigatech.git"
+        branch: main
+
+      - id: execute_python
+        type: io.kestra.plugin.scripts.python.Script
+        containerImage: mcr.microsoft.com/playwright/python:v1.44.0-jammy
+        env:
+          SUPABASE_URL: "{{ kv('SUPABASE_URL') }}"
+          SUPABASE_KEY: "{{ kv('SUPABASE_KEY') }}"
+          OFICINA_MES: "{{ trigger.body.mes ?? inputs.mes ?? '' }}"
+          OFICINA_ANO: "{{ trigger.body.ano ?? inputs.ano ?? '' }}"
+          OFICINA_CLIENTE_ID: "{{ trigger.body.cliente_id ?? inputs.cliente_id ?? 'TODOS' }}"
+        beforeCommands:
+          - pip install --no-cache-dir -r requirements.txt
+        script: |
+          import sys
+          import subprocess
+          print("Iniciando Orquestrador Oficina Inteligente...")
+          subprocess.check_call([sys.executable, "worker_oficina/main.py"])
