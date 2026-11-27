@@ -13,8 +13,8 @@ inputs:
     description: "Ano (ex: 2026) quando informado apenas o número do mês."
   - id: cliente_id
     type: STRING
-    required: false
-    description: "UUID da loja em oficina_clientes_config. Deixe vazio ou TODOS para rodar todas."
+    required: true
+    description: "UUID da loja em oficina_clientes_config. Use TODOS para rodar todas."
     defaults: "TODOS"
 
 # Horários configurados de segunda a sábado (fácil edição abaixo)
@@ -22,11 +22,9 @@ triggers:
   - id: morning_schedule
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "30 8 * * 1-6" # Segunda a sábado às 08:30
-    timezone: America/Sao_Paulo
   - id: afternoon_schedule
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "0 16 * * 1-6" # Segunda a sábado às 16:00
-    timezone: America/Sao_Paulo
   - id: webhook_trigger
     type: io.kestra.plugin.core.trigger.Webhook
     key: "OFICINA_EXTRACT_KEY"
