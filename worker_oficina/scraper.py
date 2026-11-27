@@ -71,10 +71,21 @@ def baixar_planilha_oficina(
         try:
             # 1. Login
             print("[SCRAPER] [1/5] Acessando portal Oficina Inteligente...")
-            page.goto("https://sistemaoficinainteligente.com.br/Entrar.aspx", timeout=40000)
+            resp = page.goto("https://sistemaoficinainteligente.com.br/Entrar.aspx", wait_until="domcontentloaded", timeout=40000)
+            http_status = resp.status if resp else "desconhecido"
+            print(f"[SCRAPER] [1/5] HTTP {http_status} | URL: {page.url} | Título: {page.title()}")
+
+            captcha_input = page.locator("#hdfReCaptchaValidar")
+            try:
+                captcha_input.wait_for(state="attached", timeout=15000)
+            except PlaywrightTimeoutError:
+                body_preview = " ".join((page.inner_text("body") or "").split())[:300]
+                raise RuntimeError(
+                    f"Elemento #hdfReCaptchaValidar não encontrado (HTTP {http_status}, Título='{page.title()}', Preview='{body_preview}')."
+                )
 
             # Verifica se o portal ativou reCAPTCHA
-            captcha_flag = page.locator("#hdfReCaptchaValidar").get_attribute("value")
+            captcha_flag = captcha_input.get_attribute("value")
             if captcha_flag == "1":
                 raise RuntimeError(
                     "Bloqueio CAPTCHA detectado (#hdfReCaptchaValidar=1). Abortando por segurança para evitar bloqueio da conta."
