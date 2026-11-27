@@ -44,6 +44,9 @@ tasks:
         env:
           SUPABASE_URL: "{{ kv('SUPABASE_URL') }}"
           SUPABASE_KEY: "{{ kv('SUPABASE_KEY') }}"
+          OFICINA_PROXY_SERVER: "{{ kv('OFICINA_PROXY_SERVER', errorOnMissing=false) ?? '' }}"
+          OFICINA_PROXY_USERNAME: "{{ kv('OFICINA_PROXY_USERNAME', errorOnMissing=false) ?? '' }}"
+          OFICINA_PROXY_PASSWORD: "{{ kv('OFICINA_PROXY_PASSWORD', errorOnMissing=false) ?? '' }}"
           OFICINA_MES: "{{ trigger.body.mes ?? inputs.mes ?? '' }}"
           OFICINA_ANO: "{{ trigger.body.ano ?? inputs.ano ?? '' }}"
           OFICINA_CLIENTE_ID: "{{ trigger.body.cliente_id ?? inputs.cliente_id ?? 'TODOS' }}"

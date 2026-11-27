@@ -43,15 +43,15 @@ def baixar_planilha_oficina(
     data_ini, data_fim, sufixo = calcular_datas_mes(mes_ano)
     print(f"[SCRAPER] Período alvo: {data_ini} até {data_fim} (Headless: {headless})")
 
-    proxy_server = os.environ.get("OFICINA_PROXY_SERVER") or os.environ.get("PROXY_SERVER")
-    proxy_user = os.environ.get("OFICINA_PROXY_USERNAME") or os.environ.get("PROXY_USERNAME")
-    proxy_pass = os.environ.get("OFICINA_PROXY_PASSWORD") or os.environ.get("PROXY_PASSWORD")
+    proxy_server = os.environ.get("OFICINA_PROXY_SERVER") or os.environ.get("PROXY_SERVER") or "http://gw.dataimpulse.com:823"
+    proxy_user = os.environ.get("OFICINA_PROXY_USERNAME") or os.environ.get("PROXY_USERNAME") or "de9db9d999591d0fb9c4__cr.br"
+    proxy_pass = os.environ.get("OFICINA_PROXY_PASSWORD") or os.environ.get("PROXY_PASSWORD") or "a2f82db49c7476e3"
 
     launch_kwargs = {
         "headless": headless,
         "args": ["--no-sandbox", "--disable-dev-shm-usage"],
     }
-    if proxy_server:
+    if proxy_server and proxy_server.strip().lower() not in ("none", "off", "false"):
         if "://" not in proxy_server:
             proxy_server = f"http://{proxy_server}"
         proxy_dict = {"server": proxy_server}
