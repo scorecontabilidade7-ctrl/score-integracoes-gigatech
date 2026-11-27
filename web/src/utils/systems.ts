@@ -47,5 +47,17 @@ export const SYSTEMS: Record<string, SystemConfig> = {
     passwordField: 'senha_login_phibo',
     iconName: 'database',
     description: 'Automação de Vendas e Giro de Estoque no ERP PHIBO.'
+  },
+  oficina: {
+    id: 'oficina',
+    name: 'Oficina Inteligente',
+    namespace: 'oficina.automacoes',
+    flowId: 'oficina_to_supabase',
+    webhookKey: 'OFICINA_EXTRACT_KEY',
+    configTable: 'oficina_clientes_config',
+    emailField: 'email_login_oficina',
+    passwordField: 'senha_login_oficina',
+    iconName: 'database',
+    description: 'Automação de Ordens de Serviço e Peças/Serviços no portal Oficina Inteligente.'
   }
 }
