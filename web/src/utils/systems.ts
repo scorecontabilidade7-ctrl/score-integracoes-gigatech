@@ -59,5 +59,17 @@ export const SYSTEMS: Record<string, SystemConfig> = {
     passwordField: 'senha_login_oficina',
     iconName: 'database',
     description: 'Automação de Ordens de Serviço e Peças/Serviços no portal Oficina Inteligente.'
+  },
+  pcnet: {
+    id: 'pcnet',
+    name: 'PCNET WEB',
+    namespace: 'pcnet.automacoes',
+    flowId: 'pcnet_to_supabase',
+    webhookKey: 'PCNET_EXTRACT_KEY',
+    configTable: 'pcnet_clientes_config',
+    emailField: 'email_login_pcnet',
+    passwordField: 'senha_login_pcnet',
+    iconName: 'database',
+    description: 'Automação de Vendas, Produtos, Estoque e Entradas no portal PCNET WEB (3A Frios).'
   }
 }

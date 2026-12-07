@@ -1,0 +1,70 @@
+id: pcnet_to_supabase
+namespace: pcnet.automacoes
+description: Orquestrador Multi-tenant do PCNET WEB (3A Frios / Otimizado para Supabase Free)
+
+inputs:
+  - id: data_inicial
+    type: STRING
+    required: false
+    description: "Data Inicial (dd/mm/yyyy). Deixe vazio para modo automático (D-0 às 10/12/15h, fechamento às 20h)."
+  - id: data_final
+    type: STRING
+    required: false
+    description: "Data Final (dd/mm/yyyy). Deixe vazio para modo automático."
+  - id: mes
+    type: STRING
+    required: false
+    description: "Mês alvo (MM/YYYY ou YYYY-MM). Opcional."
+  - id: only
+    type: STRING
+    required: true
+    defaults: "auto"
+    description: "Escopo: auto (otimizado), vendas, produtos, ambos, estoque, entradas ou todos."
+  - id: cliente_id
+    type: STRING
+    required: true
+    description: "UUID da loja em pcnet_clientes_config. Use TODOS para rodar todas."
+    defaults: "TODOS"
+
+# Horários otimizados (Segunda a Sábado - Horário de Brasília)
+# 10:00, 12:00 e 15:00 -> apenas hoje (D-0) vendas + produtos
+# 20:00 -> fechamento completo (todos + mês anterior nos dias 1 a 3)
+triggers:
+  - id: hourly_schedule
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 10,12,15,20 * * 1-6"
+    timezone: America/Sao_Paulo
+  - id: webhook_trigger
+    type: io.kestra.plugin.core.trigger.Webhook
+    key: "PCNET_EXTRACT_KEY"
+
+tasks:
+  - id: working_dir
+    type: io.kestra.plugin.core.flow.WorkingDirectory
+    tasks:
+      - id: clone_repo
+        type: io.kestra.plugin.git.Clone
+        url: "https://github.com/scorecontabilidade7-ctrl/score-integracoes-gigatech.git"
+        branch: main
+
+      - id: execute_python
+        type: io.kestra.plugin.scripts.python.Script
+        containerImage: mcr.microsoft.com/playwright/python:v1.44.0-jammy
+        env:
+          SUPABASE_URL: "{{ kv('SUPABASE_URL') }}"
+          SUPABASE_KEY: "{{ kv('SUPABASE_KEY') }}"
+          PCNET_PROXY_SERVER: "{{ kv('PCNET_PROXY_SERVER', errorOnMissing=false) ?? '' }}"
+          PCNET_PROXY_USERNAME: "{{ kv('PCNET_PROXY_USERNAME', errorOnMissing=false) ?? '' }}"
+          PCNET_PROXY_PASSWORD: "{{ kv('PCNET_PROXY_PASSWORD', errorOnMissing=false) ?? '' }}"
+          PCNET_DATA_INICIAL: "{{ trigger.body.data_inicial ?? inputs.data_inicial ?? '' }}"
+          PCNET_DATA_FINAL: "{{ trigger.body.data_final ?? inputs.data_final ?? '' }}"
+          PCNET_MES: "{{ trigger.body.mes ?? inputs.mes ?? '' }}"
+          PCNET_ONLY: "{{ trigger.body.only ?? inputs.only ?? 'auto' }}"
+          PCNET_CLIENTE_ID: "{{ trigger.body.cliente_id ?? inputs.cliente_id ?? 'TODOS' }}"
+        beforeCommands:
+          - pip install --no-cache-dir -r requirements.txt
+        script: |
+          import sys
+          import subprocess
+          print("Iniciando Orquestrador PCNET WEB...")
+          subprocess.check_call([sys.executable, "worker_pcnet/main.py"])
