@@ -240,6 +240,7 @@ def open_pcnet_report(
         page.goto(f"{base}/{url_slug}", wait_until="domcontentloaded", timeout=30000)
 
     page.wait_for_url(f"**/{url_slug}**", timeout=20000)
+    time.sleep(0.8)
     wait_loading_finish(page, 20000)
     if wait_apply:
         page.get_by_role("button", name=re.compile(r"Aplicar", re.I)).first.wait_for(
@@ -249,6 +250,7 @@ def open_pcnet_report(
         page.locator("select:visible").first.wait_for(state="visible", timeout=15000)
     except PlaywrightTimeoutError:
         pass
+    time.sleep(0.4)
 
 
 def open_fiscal_report(page: Page, report_label: str, url_slug: str) -> None:
@@ -334,17 +336,28 @@ def apply_date_filter(page: Page, inicio: str, fim: str, wait_nonzero_card: bool
         raise RuntimeError("Opção 'entre os dias' não encontrada no seletor.")
 
     cond_select.select_option(value=matched_val)
-    time.sleep(0.6)
+    cond_select.dispatch_event("change")
+    cond_select.dispatch_event("input")
+    time.sleep(0.8)
 
     def _fill_dates_once() -> None:
         dt_loc = page.locator("input[type='datetime-local']:visible")
         is_dt_local = True
         try:
-            dt_loc.nth(1).wait_for(state="visible", timeout=10000)
+            dt_loc.nth(1).wait_for(state="visible", timeout=6000)
         except PlaywrightTimeoutError:
-            dt_loc = page.locator("input[placeholder*='/']:visible, input.flatpickr-input:visible")
-            dt_loc.nth(1).wait_for(state="visible", timeout=10000)
-            is_dt_local = False
+            # Garante que o evento de troca do select foi processado pelo SPA
+            cond_select.select_option(value=matched_val)
+            cond_select.dispatch_event("change")
+            time.sleep(0.8)
+            try:
+                dt_loc.nth(1).wait_for(state="visible", timeout=6000)
+            except PlaywrightTimeoutError:
+                dt_loc = page.locator(
+                    "input[type='date']:visible, input[placeholder*='/']:visible, input.flatpickr-input:visible"
+                )
+                dt_loc.nth(1).wait_for(state="visible", timeout=8000)
+                is_dt_local = False
 
         if is_dt_local:
             s_inp = page.locator("input[type='datetime-local']:visible").nth(0)
@@ -356,13 +369,18 @@ def apply_date_filter(page: Page, inicio: str, fim: str, wait_nonzero_card: bool
             e_inp.dispatch_event("input")
             e_inp.dispatch_event("change")
         else:
-            def to_br(iso_str: str) -> str:
-                date_part, time_part = iso_str.split("T")
-                y, m, d = date_part.split("-")
-                return f"{d}/{m}/{y} {time_part[:5]}"
+            inp_type = (dt_loc.nth(0).get_attribute("type") or "").lower()
+            if inp_type == "date":
+                dt_loc.nth(0).fill(inicio.split("T")[0])
+                dt_loc.nth(1).fill(fim.split("T")[0])
+            else:
+                def to_br(iso_str: str) -> str:
+                    date_part, time_part = iso_str.split("T")
+                    y, m, d = date_part.split("-")
+                    return f"{d}/{m}/{y} {time_part[:5]}"
 
-            dt_loc.nth(0).fill(to_br(inicio))
-            dt_loc.nth(1).fill(to_br(fim))
+                dt_loc.nth(0).fill(to_br(inicio))
+                dt_loc.nth(1).fill(to_br(fim))
 
     try:
         _fill_dates_once()
