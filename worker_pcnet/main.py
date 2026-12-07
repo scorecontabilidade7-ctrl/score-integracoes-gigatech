@@ -154,8 +154,9 @@ def resolve_execution_jobs(args, agora: datetime) -> list[dict]:
         today_iso = agora.strftime("%Y-%m-%d")
         return [{"inicio": f"{today_iso}T00:00", "fim": f"{today_iso}T23:59", "scope": only_mode, "label": f"Hoje ({today_iso})"}]
 
-    # Modo 'auto': 20:00 faz fechamento completo; 10/12/15 fazem apenas D-0 (ambos)
-    if agora.hour >= 20:
+    # Modo 'auto': Seg-Sáb 20:00 e Domingo 14:00 fazem fechamento completo; demais horários apenas D-0 (ambos)
+    is_closure = (agora.hour >= 20) or (agora.weekday() == 6 and agora.hour >= 14)
+    if is_closure:
         inicio, fim = _month_bounds(agora.year, agora.month, max_day=agora.day)
         jobs = [
             {

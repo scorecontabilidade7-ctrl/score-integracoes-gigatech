@@ -26,13 +26,17 @@ inputs:
     description: "UUID da loja em pcnet_clientes_config. Use TODOS para rodar todas."
     defaults: "TODOS"
 
-# Horários otimizados (Segunda a Sábado - Horário de Brasília)
-# 10:00, 12:00 e 15:00 -> apenas hoje (D-0) vendas + produtos
-# 20:00 -> fechamento completo (todos + mês anterior nos dias 1 a 3)
+# Horários otimizados (Horário de Brasília)
+# Seg a Sáb: 10:00, 12:00 e 15:00 -> apenas hoje (D-0) vendas + produtos
+# Seg a Sáb: 20:00 e Domingo: 14:00 -> fechamento completo (todos + mês anterior nos dias 1 a 3)
 triggers:
   - id: hourly_schedule
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "0 10,12,15,20 * * 1-6"
+    timezone: America/Sao_Paulo
+  - id: sunday_schedule
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 14 * * 0"
     timezone: America/Sao_Paulo
   - id: webhook_trigger
     type: io.kestra.plugin.core.trigger.Webhook
