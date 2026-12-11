@@ -34,11 +34,24 @@ def first_visible(page, selectors, timeout=30000):
 
 def login(page, url, user, pwd):
     print(f"[LOGIN] Acessando {url}")
-    page.goto(url, wait_until="domcontentloaded", timeout=60000)
-    page.fill("#j_username", user)
-    page.fill("#j_password", pwd)
-    safe_click(page.locator("#logar"))
-    page.locator('xpath=//*[@id="menuform:um_venda"]/a').wait_for(state="visible", timeout=60000)
+    for tentativa in (1, 2):
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            page.fill("#j_username", user)
+            page.fill("#j_password", pwd)
+            safe_click(page.locator("#logar"))
+            page.wait_for_function(
+                """() => !location.pathname.includes('login.xhtml') &&
+                       (document.querySelector('#menuSearchInput') !== null ||
+                        document.querySelector('#menuform') !== null)""",
+                timeout=60000,
+            )
+            return
+        except Exception as e:
+            if tentativa == 2:
+                raise
+            print(f"[LOGIN] Tentativa 1 falhou ({e}), tentando novamente...")
+            page.wait_for_timeout(2000)
 
 def fill_dates(page, form_id, data_inicial, data_final):
     # Encontra os inputs de data específicos do formulário ativo (ex: frmVenda, frmTitulo, etc)
