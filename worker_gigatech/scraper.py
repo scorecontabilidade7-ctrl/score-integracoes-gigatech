@@ -138,16 +138,16 @@ def extrair_dados(cliente_config, data_inicial, data_final):
 
         try:
             login(page, url, user, pwd)
-            # VENDAS EXCEL
+            # VENDAS EXCEL (Excel para o contador)
             try:
-                print("[SCRAPER] Baixando Vendas Excel")
-                page.goto(page.url, wait_until="domcontentloaded")
-                safe_click(page.locator('xpath=//*[@id="menuform:um_venda"]/a'))
-                safe_click(page.locator('xpath=//*[@id="menuform:um_reltorios"]/a'))
-                safe_click(page.locator('xpath=//*[@id="menuform:um_rfrm_rel_venda_detalhada_novo"]/a'))
+                print("[SCRAPER] Baixando Vendas Excel (Excel para o contador)")
+                url_vendas = "https://app.mentorasolucoes.com.br/Voti-1.0.7/relatorios_vendas/frm_rel_venda_detalhada_novo.xhtml"
+                page.goto(url_vendas, wait_until="domcontentloaded", timeout=60000)
                 fill_dates(page, "frmVenda", data_inicial, data_final)
                 page.wait_for_timeout(1000)
                 btn = first_visible(page, [
+                    'xpath=//form[contains(@id,"frmVenda")]//button[.//span[contains(normalize-space(.),"Excel para o contador")]]',
+                    'xpath=//button[.//span[contains(normalize-space(.),"Excel para o contador")]]',
                     'xpath=//form[contains(@id,"frmVenda")]//button[not(contains(@class,"ui-splitbutton-menubutton")) and .//span[contains(normalize-space(.),"Exportar Xlsx")]]',
                     'xpath=//button[.//span[normalize-space()="Exportar Xlsx"] and not(contains(@class, "ui-splitbutton-menubutton"))]'
                 ])
@@ -219,9 +219,13 @@ def extrair_dados(cliente_config, data_inicial, data_final):
                 print("[SCRAPER] Baixando Fechamento de Caixa PDF")
                 url_caixa = "https://app.mentorasolucoes.com.br/Voti-1.0.7/relatorios_frente_caixa/frm_rel_financeiro_caixa_novo.xhtml"
                 page.goto(url_caixa, wait_until="domcontentloaded", timeout=60000)
-                fill_dates(page, "frmFechamentoCaixa", data_inicial, data_final)
-                
-                pdf_btn_caixa = page.locator('xpath=//button[.//span[normalize-space()="Imprimir Completo"]]')
+                form_caixa = "frmRel" if page.locator("form#frmRel").count() > 0 else "frmFechamentoCaixa"
+                fill_dates(page, form_caixa, data_inicial, data_final)
+
+                pdf_btn_caixa = first_visible(page, [
+                    'xpath=//button[.//span[contains(normalize-space(.),"PDF completo")]]',
+                    'xpath=//button[.//span[normalize-space()="Imprimir Completo"]]'
+                ])
                 arquivos["fechamento_pdf"] = capture_pdf_via_print_button(page, context, pdf_btn_caixa, f"caixa_{cliente_id}.pdf")
             except Exception as e:
                 print(f"[ERRO SCRAPER FECHAMENTO CAIXA] {e}")

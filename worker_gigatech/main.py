@@ -1,8 +1,14 @@
 import os
 import sys
 import shutil
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
+
+try:
+    from zoneinfo import ZoneInfo
+    TZ_BR = ZoneInfo("America/Sao_Paulo")
+except Exception:
+    TZ_BR = timezone(timedelta(hours=-3))
 
 from database import get_active_clients
 from scraper import extrair_dados, TMP_DIR
@@ -38,8 +44,8 @@ def main():
     if cliente_id and cliente_id.strip().upper() == "TODOS":
         cliente_id = None
 
-    # Se não vier data, significa que rodou pelo Cron (Agendador horário). Pegamos D-0 (hoje).
-    hoje = datetime.now().strftime("%d/%m/%Y")
+    # Se não vier data, significa que rodou pelo Cron (Agendador horário). Pegamos D-0 (hoje em Brasília).
+    hoje = datetime.now(TZ_BR).strftime("%d/%m/%Y")
     
     data_inicial = os.getenv("KESTRA_DATA_INICIAL") or hoje
     data_final = os.getenv("KESTRA_DATA_FINAL") or hoje

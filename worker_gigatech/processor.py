@@ -7,9 +7,16 @@ from datetime import datetime
 from database import batch_insert
 
 def safe_float(val):
+    if pd.isna(val) or val is None:
+        return 0.0
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).replace("R$", "").strip()
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
     try:
-        return float(str(val).replace(".", "").replace(",", ".").replace("R$", "").strip())
-    except:
+        return float(s)
+    except Exception:
         return 0.0
 
 def read_robust_excel(file_path: str) -> pd.DataFrame:
@@ -39,8 +46,20 @@ def read_robust_excel(file_path: str) -> pd.DataFrame:
                 except Exception as e4:
                     raise RuntimeError(f"Todos os parsers falharam (Excel, HTML, CSV). Erro original: {e}. Erro final: {e4}")
 
+def _clean_code_str(val) -> str:
+    """Normaliza códigos (cupom, EAN) removendo sufixo '.0' de floats e valores nulos."""
+    if pd.isna(val) or val is None:
+        return ""
+    s = str(val).strip()
+    if s.lower() == "nan":
+        return ""
+    if s.endswith(".0"):
+        s = s[:-2]
+    return s
+
+
 def process_vendas_excel(file_path: str, cliente_id: str):
-    """Lê Excel de Vendas e insere no banco gigatech_vendas."""
+    """Lê Excel de Vendas (Excel para o contador ou layout legado) e insere no banco gigatech_vendas."""
     print(f"[PROCESS] Processando Excel de Vendas: {file_path}")
     try:
         df = read_robust_excel(file_path)
@@ -48,44 +67,70 @@ def process_vendas_excel(file_path: str, cliente_id: str):
         print(f"[ERRO] Falha ao ler {file_path}: {e}")
         return
 
-    colunas_esperadas = ["Venda", "Descrição", "Qtd.Vendida", "Valor unitário", "SubTotal", "Custo", "Lucro", "Data", "Cod.Barra"]
+    # Caso exista linha de título antes do cabeçalho real (ex: 'Relatorio Contador'), promove o cabeçalho
+    cols_upper = {str(c).strip().upper() for c in df.columns}
+    if "COD_VENDA" not in cols_upper and "VENDA" not in cols_upper:
+        for idx in range(min(5, len(df))):
+            row_vals = {str(v).strip().upper() for v in df.iloc[idx].tolist()}
+            if "COD_VENDA" in row_vals or "VENDA" in row_vals:
+                df.columns = [str(v).strip() for v in df.iloc[idx].tolist()]
+                df = df.iloc[idx + 1:].reset_index(drop=True)
+                break
+
+    df.columns = [str(c).strip() for c in df.columns]
+
+    colunas_esperadas = [
+        "COD_VENDA", "DIA_VENDA", "DES_PRODUTO", "QTD_ITEM", "SUBTOTAL",
+        "Venda", "Descrição", "Qtd.Vendida", "Valor unitário", "SubTotal", "Custo", "Lucro", "Data", "Cod.Barra"
+    ]
     ok = [c for c in colunas_esperadas if c in df.columns]
-    
+
     if not ok:
-        print("[AVISO] Colunas não encontradas no Excel.")
+        print(f"[AVISO] Colunas não encontradas no Excel. Colunas lidas: {df.columns.tolist()}")
         return
 
-    df = df.dropna(subset=[c for c in ["Venda", "Data"] if c in df.columns])
-    
+    subset_req = [c for c in ["COD_VENDA", "DIA_VENDA", "Venda", "Data"] if c in df.columns]
+    if subset_req:
+        df = df.dropna(subset=subset_req)
+
+    def pick(row, *keys, default=None):
+        for k in keys:
+            if k in row and not pd.isna(row[k]):
+                return row[k]
+        return default
+
     registros = []
     for _, row in df.iterrows():
-        try:
-            # Pandas normalmente transforma a Data em Timestamp, cujo str() é "YYYY-MM-DD ..."
-            data_val = str(row.get("Data", ""))
-            data_parsed = None
-            if len(data_val) >= 10:
-                # Vamos tentar ler nos dois formatos possíveis
-                data_str = data_val[:10]
-                if "-" in data_str and data_str[:4].isdigit():
-                    # Formato YYYY-MM-DD
-                    data_parsed = data_str
-                else:
-                    data_parsed = datetime.strptime(data_str, "%d/%m/%Y").date().isoformat()
-        except:
-            data_parsed = None
+        n_cupom = _clean_code_str(pick(row, "COD_VENDA", "Venda", default=""))
+        if not n_cupom or n_cupom.upper() in ("TOTAL", "TOTAIS", "COD_VENDA", "VENDA"):
+            continue
+
+        data_raw = pick(row, "DIA_VENDA", "Data", default="")
+        data_parsed = None
+        if data_raw is not None:
+            data_val = str(data_raw).strip()
+            try:
+                if len(data_val) >= 10:
+                    data_str = data_val[:10]
+                    if "-" in data_str and data_str[:4].isdigit():
+                        data_parsed = data_str
+                    else:
+                        data_parsed = datetime.strptime(data_str, "%d/%m/%Y").date().isoformat()
+            except Exception:
+                data_parsed = None
 
         registros.append({
             "cliente_id": cliente_id,
             "data_venda": data_parsed,
-            "n_cupom": str(row.get("Venda", "")).strip(),
-            "produto": str(row.get("Descrição", row.get("Descriçao", ""))).strip(),
-            "ean": str(row.get("EAN", row.get("Cod.Barra", row.get("Cód Barra", "")))).strip(),
-            "quantidade": safe_float(row.get("Qtd.Vendida", 0)),
-            "valor_venda": safe_float(row.get("SubTotal", 0)),
-            "custo": safe_float(row.get("Custo", 0)),
-            "margem": safe_float(row.get("Lucro", 0)),
-            "departamento": str(row.get("Departamento", "")).strip(),
-            "valor_unitario": safe_float(row.get("Valor unitário", row.get("Valor unitario", 0)))
+            "n_cupom": n_cupom,
+            "produto": str(pick(row, "DES_PRODUTO", "Descrição", "Descriçao", default="")).strip(),
+            "ean": _clean_code_str(pick(row, "COD_BARRA", "EAN", "Cod.Barra", "Cód Barra", default="")),
+            "quantidade": safe_float(pick(row, "QTD_ITEM", "Qtd.Vendida", default=0)),
+            "valor_venda": safe_float(pick(row, "SUBTOTAL", "SubTotal", default=0)),
+            "custo": safe_float(pick(row, "CUSTO_TOTAL", "Custo", default=0)),
+            "margem": safe_float(pick(row, "LUCRO_TOTAL", "Lucro", default=0)),
+            "departamento": str(pick(row, "DEPARTAMENTO", "Departamento", default="")).strip(),
+            "valor_unitario": safe_float(pick(row, "VAL_UNITARIO", "Valor unitário", "Valor unitario", default=0))
         })
 
     batch_insert("gigatech_vendas", registros)
