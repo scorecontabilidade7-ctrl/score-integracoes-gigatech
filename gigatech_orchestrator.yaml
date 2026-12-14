@@ -24,7 +24,7 @@ triggers:
     timezone: America/Sao_Paulo
   - id: sunday_schedule
     type: io.kestra.plugin.core.trigger.Schedule
-    cron: "0 20 * * 0" # Domingo às 20:00 (consolidação do dia)
+    cron: "0 10,15,20 * * 0" # Domingo às 10:00, 15:00 e 20:00
     timezone: America/Sao_Paulo
   - id: webhook_trigger
     type: io.kestra.plugin.core.trigger.Webhook
