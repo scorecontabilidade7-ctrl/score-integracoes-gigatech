@@ -136,7 +136,7 @@ def process_vendas_excel(file_path: str, cliente_id: str):
     batch_insert("gigatech_vendas", registros)
 
 
-def _group_pdfplumber_lines(page, y_tol: float = 3.0) -> list[list[dict]]:
+def _group_pdfplumber_lines(page, y_tol: float = 5.0) -> list[list[dict]]:
     """Agrupa palavras extraídas pelo pdfplumber em linhas visuais ordenadas da esquerda para a direita."""
     words = page.extract_words(keep_blank_chars=False, use_text_flow=False) or []
     if not words:
@@ -159,13 +159,18 @@ def _group_pdfplumber_lines(page, y_tol: float = 3.0) -> list[list[dict]]:
     return lines
 
 
-def _extract_seller_name(words_in_line: list[dict], supervisor_x0: float) -> str:
+def _extract_seller_name(words_in_line: list[dict], supervisor_x0: float, page_width: float = 842.0) -> str:
     """Extrai o nome do vendedor separando pela coordenada da coluna Supervisor."""
-    left_tokens = [w["text"] for w in words_in_line if w["x0"] < supervisor_x0 - 20]
+    cutoff = min(supervisor_x0 - 30, page_width * 0.45)
+    left_tokens = [w["text"] for w in words_in_line if w["x0"] < cutoff]
     if not left_tokens:
         raw = " ".join(w["text"] for w in words_in_line)
-        raw = re.sub(r"\s+SEM SUPERVISOR.*$", "", raw, flags=re.IGNORECASE).strip()
+        raw = re.sub(r"\s+SEM\s+SUPERVISOR.*$", "", raw, flags=re.IGNORECASE).strip()
         left_tokens = raw.split()
+    else:
+        raw_left = " ".join(left_tokens)
+        raw_left = re.sub(r"\s+SEM(?:\s+SUPERVISOR)?.*$", "", raw_left, flags=re.IGNORECASE).strip()
+        left_tokens = raw_left.split()
     if len(left_tokens) >= 2:
         return " ".join(left_tokens[:2]).strip()
     return left_tokens[0].strip() if left_tokens else ""
@@ -224,7 +229,7 @@ def process_vendedores_pdf(file_path: str, cliente_id: str):
                         capturar_vendedor = False
                         continue
                     else:
-                        novo_vendedor = _extract_seller_name(words_in_line, supervisor_x0)
+                        novo_vendedor = _extract_seller_name(words_in_line, supervisor_x0, pagina.width or 842.0)
                         if novo_vendedor:
                             vendedor_atual = novo_vendedor
                         capturar_vendedor = False
@@ -274,7 +279,10 @@ def process_vendedores_pdf(file_path: str, cliente_id: str):
                     comis_vendedor = safe_float(match_legado.group(6))
                     tipo_venda = match_legado.group(7).strip()
                 else:
-                    match_fallback = re.search(r'^(.*?)\s+(\d{2}/\d{2}/\d{4})\s+(\d{5,})', linha)
+                    match_fallback = re.search(
+                        r'^(.*?)\s+(\d{2}/\d{2}/\d{4})\s+(\d{5,})(?:\s+(?:R\$)?\s*([\d\.,\-]+))?',
+                        linha,
+                    )
                     if match_fallback:
                         cliente = match_fallback.group(1).strip()
                         data_str = match_fallback.group(2)
@@ -288,7 +296,7 @@ def process_vendedores_pdf(file_path: str, cliente_id: str):
                             if linha.lower().endswith(t):
                                 tipo_venda = t
                                 break
-                        vl_total = None
+                        vl_total = safe_float(match_fallback.group(4)) if match_fallback.group(4) else None
                         comis_vendedor = None
                         comis_supervisor = None
                     else:
