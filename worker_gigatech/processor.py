@@ -136,113 +136,180 @@ def process_vendas_excel(file_path: str, cliente_id: str):
     batch_insert("gigatech_vendas", registros)
 
 
+def _group_pdfplumber_lines(page, y_tol: float = 3.0) -> list[list[dict]]:
+    """Agrupa palavras extraídas pelo pdfplumber em linhas visuais ordenadas da esquerda para a direita."""
+    words = page.extract_words(keep_blank_chars=False, use_text_flow=False) or []
+    if not words:
+        return []
+    words.sort(key=lambda w: (w["top"], w["x0"]))
+    lines: list[list[dict]] = []
+    current_line: list[dict] = [words[0]]
+    current_top = words[0]["top"]
+    for w in words[1:]:
+        if abs(w["top"] - current_top) <= y_tol:
+            current_line.append(w)
+        else:
+            current_line.sort(key=lambda x: x["x0"])
+            lines.append(current_line)
+            current_line = [w]
+            current_top = w["top"]
+    if current_line:
+        current_line.sort(key=lambda x: x["x0"])
+        lines.append(current_line)
+    return lines
+
+
+def _extract_seller_name(words_in_line: list[dict], supervisor_x0: float) -> str:
+    """Extrai o nome do vendedor separando pela coordenada da coluna Supervisor."""
+    left_tokens = [w["text"] for w in words_in_line if w["x0"] < supervisor_x0 - 20]
+    if not left_tokens:
+        raw = " ".join(w["text"] for w in words_in_line)
+        raw = re.sub(r"\s+SEM SUPERVISOR.*$", "", raw, flags=re.IGNORECASE).strip()
+        left_tokens = raw.split()
+    if len(left_tokens) >= 2:
+        return " ".join(left_tokens[:2]).strip()
+    return left_tokens[0].strip() if left_tokens else ""
+
+
 def process_vendedores_pdf(file_path: str, cliente_id: str):
     """Lê PDF de Vendas por Vendedor e insere no banco gigatech_vendedores."""
     print(f"[PROCESS] Processando PDF de Vendedores: {file_path}")
-    try:
-        reader = PdfReader(file_path)
-    except Exception as e:
-        print(f"[ERRO] Falha ao ler {file_path}: {e}")
-        return
-
     registros = []
     vendedor_atual = None
     capturar_vendedor = False
 
-    for pagina in reader.pages:
-        try:
-            texto = pagina.extract_text()
-        except:
-            continue
+    try:
+        pdf_ctx = pdfplumber.open(file_path)
+    except Exception as e:
+        print(f"[ERRO] Falha ao ler {file_path}: {e}")
+        return
 
-        if not texto:
-            continue
-
-        for linha in texto.splitlines():
-            linha = linha.strip()
-            if not linha: continue
-
-            if capturar_vendedor:
-                if re.search(r'\d{2}/\d{2}/\d{4}', linha):
-                    # É uma quebra de página que emendou direto na venda, cancela a captura
-                    capturar_vendedor = False
-                elif linha.upper() in ["DATA", "VENDA", "NÚMERO", "VENDANÚMERO", "CLIENTEVALOR", "VENDAS"]:
-                    # Cabeçalhos sujos de quebra de página
-                    capturar_vendedor = False
-                    continue
-                else:
-                    # Remove eventual "SEM SUPERVISOR" suffix
-                    vendedor_atual = re.sub(r"\s+SEM SUPERVISOR.*$", "", linha, flags=re.IGNORECASE).strip()
-                    # Manter apenas os dois primeiros tokens (nome do vendedor)
-                    parts = vendedor_atual.split()
-                    if len(parts) >= 2:
-                        vendedor_atual = " ".join(parts[:2])
-                    elif len(parts) == 1:
-                        vendedor_atual = parts[0]
-                    else:
-                        vendedor_atual = ""
-                    capturar_vendedor = False
-                    continue
-
-            if "VENDEDOR SUPERVISOR" in linha.upper():
-                capturar_vendedor = True
-                continue
-
-            if any(x in linha.upper() for x in ["TOTAL", "COMISSÃO", "TIPO VENDA", "VENDEDOR"]):
-                continue
-
-            if "SEM SUPERVISOR" in linha.upper():
-                vendedor_atual = re.sub(r"\s+SEM SUPERVISOR.*$", "", linha, flags=re.IGNORECASE).strip()
-                continue
-
-            # Nova Regex Flexível baseada no formato real de extração do PyPDF2
-            regex_completo = r'^(.*?)\s+(\d{2}/\d{2}/\d{4})\s+(\d{5,})\s+(?:R\$)?\s*([\d\.,\-]+)\s*(?:R\$)?\s*([\d\.,\-]+)\s+(?:R\$)?\s*([\d\.,\-]+)\s*(NFC-e|Venda|NF-e|SAT|MFE|A Vista|Prazo|A Prazo|Venda NFC-e|Venda NF-e)$'
-            
-            match_completo = re.search(regex_completo, linha, re.IGNORECASE)
-            
-            if match_completo:
-                cliente = match_completo.group(1).strip()
-                data_str = match_completo.group(2)
-                numero = match_completo.group(3)
-                vl_total = safe_float(match_completo.group(4))
-                comis_supervisor = safe_float(match_completo.group(5))
-                comis_vendedor = safe_float(match_completo.group(6))
-                tipo_venda = match_completo.group(7).strip()
-            else:
-                # Fallback caso seja um tipo de venda novo/diferente ou faltem dados
-                match_fallback = re.search(r'^(.*?)\s+(\d{2}/\d{2}/\d{4})\s+(\d{5,})', linha)
-                if match_fallback:
-                    cliente = match_fallback.group(1).strip()
-                    data_str = match_fallback.group(2)
-                    numero = match_fallback.group(3)
-                    # Tenta buscar tipo de venda conhecido no final da linha
-                    tipo_venda = None
-                    for t in ('venda', 'nfc-e', 'nf-e', 'sat', 'mfe', 'prazo', 'a vista', 'a prazo'):
-                        if linha.lower().endswith(t):
-                            tipo_venda = t
-                            break
-                    vl_total = None
-                    comis_vendedor = None
-                    comis_supervisor = None
-                else:
-                    continue
-                
+    with pdf_ctx as pdf:
+        for pagina in pdf.pages:
             try:
-                data_parsed = datetime.strptime(data_str, "%d/%m/%Y").date().isoformat()
-            except:
-                data_parsed = None
+                lines_words = _group_pdfplumber_lines(pagina)
+            except Exception:
+                continue
 
-            registros.append({
-                "cliente_id": cliente_id,
-                "data_venda": data_parsed,
-                "n_cupom": numero,
-                "nome_vendedor": vendedor_atual,
-                "nome_cliente": cliente,
-                "tipo_venda": tipo_venda,
-                "valor_total": vl_total,
-                "comissao_vendedor": comis_vendedor,
-                "comissao_supervisor": comis_supervisor
-            })
+            if not lines_words:
+                continue
+
+            supervisor_x0 = (pagina.width or 842.0) * 0.50
+
+            for words_in_line in lines_words:
+                linha = " ".join(w["text"] for w in words_in_line).strip()
+                if not linha:
+                    continue
+                linha_upper = linha.upper()
+
+                # Atualiza coordenada da coluna Supervisor quando aparecer o cabeçalho
+                if "VENDEDOR" in linha_upper and "SUPERVISOR" in linha_upper and "COMISS" not in linha_upper:
+                    for w in words_in_line:
+                        if "SUPERVISOR" in w["text"].upper():
+                            supervisor_x0 = w["x0"]
+                            break
+                    capturar_vendedor = True
+                    continue
+
+                if capturar_vendedor:
+                    if re.search(r'\d{2}/\d{2}/\d{4}', linha):
+                        # Quebra de página que emendou direto na linha de venda, mantém vendedor_atual
+                        capturar_vendedor = False
+                    elif any(k in linha_upper for k in ["TOTAL BRUTO", "TOTAL TROCA", "TOTAL LÍQUIDO", "TOTAL LIQUIDO"]):
+                        capturar_vendedor = False
+                        continue
+                    elif linha_upper in ["DATA", "VENDA", "NÚMERO", "VENDANÚMERO", "CLIENTEVALOR", "VENDAS"] or (
+                        "CLIENTE" in linha_upper and ("TIPO" in linha_upper or "VALOR" in linha_upper)
+                    ):
+                        capturar_vendedor = False
+                        continue
+                    else:
+                        novo_vendedor = _extract_seller_name(words_in_line, supervisor_x0)
+                        if novo_vendedor:
+                            vendedor_atual = novo_vendedor
+                        capturar_vendedor = False
+                        continue
+
+                if "TOTAL VENDA:" in linha_upper or "TOTAL VENDA :" in linha_upper:
+                    capturar_vendedor = True
+                    continue
+
+                if "SEM SUPERVISOR" in linha_upper and not re.search(r'\d{2}/\d{2}/\d{4}', linha):
+                    novo_vendedor = _extract_seller_name(words_in_line, supervisor_x0)
+                    if novo_vendedor:
+                        vendedor_atual = novo_vendedor
+                    continue
+
+                if any(x in linha_upper for x in ["TOTAL", "COMISSÃO", "TIPO VENDA", "VENDEDOR"]):
+                    continue
+
+                # Ordem visual esquerda->direita no pdfplumber: Cliente | Tipo | Data | Numero | Valor | Comis.Vend | Comis.Sup
+                regex_visual = (
+                    r'^(.*?)\s+(NFC-e|Venda|NF-e|SAT|MFE|A Vista|Prazo|A Prazo|Venda NFC-e|Venda NF-e)\s+'
+                    r'(\d{2}/\d{2}/\d{4})\s+(\d{5,})\s+(?:R\$)?\s*([\d\.,\-]+)\s+(?:R\$)?\s*([\d\.,\-]+)\s+(?:R\$)?\s*([\d\.,\-]+)$'
+                )
+                regex_legado = (
+                    r'^(.*?)\s+(\d{2}/\d{2}/\d{4})\s+(\d{5,})\s+(?:R\$)?\s*([\d\.,\-]+)\s*'
+                    r'(?:R\$)?\s*([\d\.,\-]+)\s+(?:R\$)?\s*([\d\.,\-]+)\s*'
+                    r'(NFC-e|Venda|NF-e|SAT|MFE|A Vista|Prazo|A Prazo|Venda NFC-e|Venda NF-e)$'
+                )
+
+                match_visual = re.search(regex_visual, linha, re.IGNORECASE)
+                match_legado = None if match_visual else re.search(regex_legado, linha, re.IGNORECASE)
+
+                if match_visual:
+                    cliente = match_visual.group(1).strip()
+                    tipo_venda = match_visual.group(2).strip()
+                    data_str = match_visual.group(3)
+                    numero = match_visual.group(4)
+                    vl_total = safe_float(match_visual.group(5))
+                    comis_vendedor = safe_float(match_visual.group(6))
+                    comis_supervisor = safe_float(match_visual.group(7))
+                elif match_legado:
+                    cliente = match_legado.group(1).strip()
+                    data_str = match_legado.group(2)
+                    numero = match_legado.group(3)
+                    vl_total = safe_float(match_legado.group(4))
+                    comis_supervisor = safe_float(match_legado.group(5))
+                    comis_vendedor = safe_float(match_legado.group(6))
+                    tipo_venda = match_legado.group(7).strip()
+                else:
+                    match_fallback = re.search(r'^(.*?)\s+(\d{2}/\d{2}/\d{4})\s+(\d{5,})', linha)
+                    if match_fallback:
+                        cliente = match_fallback.group(1).strip()
+                        data_str = match_fallback.group(2)
+                        numero = match_fallback.group(3)
+                        tipo_venda = None
+                        for t in ('venda nfc-e', 'venda nf-e', 'nfc-e', 'nf-e', 'a vista', 'a prazo', 'venda', 'sat', 'mfe', 'prazo'):
+                            if cliente.lower().endswith(" " + t):
+                                tipo_venda = cliente[-(len(t)):].strip()
+                                cliente = cliente[:-(len(t))].strip()
+                                break
+                            if linha.lower().endswith(t):
+                                tipo_venda = t
+                                break
+                        vl_total = None
+                        comis_vendedor = None
+                        comis_supervisor = None
+                    else:
+                        continue
+
+                try:
+                    data_parsed = datetime.strptime(data_str, "%d/%m/%Y").date().isoformat()
+                except Exception:
+                    data_parsed = None
+
+                registros.append({
+                    "cliente_id": cliente_id,
+                    "data_venda": data_parsed,
+                    "n_cupom": numero,
+                    "nome_vendedor": vendedor_atual,
+                    "nome_cliente": cliente,
+                    "tipo_venda": tipo_venda,
+                    "valor_total": vl_total,
+                    "comissao_vendedor": comis_vendedor,
+                    "comissao_supervisor": comis_supervisor
+                })
 
     batch_insert("gigatech_vendedores", registros)
 
