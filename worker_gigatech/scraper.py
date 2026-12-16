@@ -175,7 +175,8 @@ def extrair_dados(cliente_config, data_inicial, data_final):
             # VENDEDOR PDF
             try:
                 print("[SCRAPER] Baixando Vendas Vendedor PDF")
-                safe_click(page.locator('xpath=//*[@id="menuform:um_reltorios9"]/a'))
+                url_vendedores = "https://app.mentorasolucoes.com.br/Voti-1.0.7/relatorios_vendas/frm_rel_vendas_vendedor.xhtml"
+                page.goto(url_vendedores, wait_until="domcontentloaded", timeout=60000)
                 fill_dates(page, "frmTitulo", data_inicial, data_final)
                 pdf_btn = first_visible(page, ['xpath=//*[@id="frmTitulo:j_idt142"]', 'xpath=//button[contains(.,"Imprimir")]'])
                 arquivos["vendedores_pdf"] = capture_pdf_via_print_button(page, context, pdf_btn, f"vendedores_{cliente_id}.pdf")
@@ -203,10 +204,8 @@ def extrair_dados(cliente_config, data_inicial, data_final):
             # ESTOQUE EXCEL
             try:
                 print("[SCRAPER] Baixando Custo Estoque Excel")
-                page.goto(page.url, wait_until="domcontentloaded")
-                safe_click(page.locator('xpath=//*[@id="menuform:themes"]/a'))
-                safe_click(page.locator('xpath=//*[@id="menuform:um_reltorios_Base"]/a'))
-                safe_click(page.locator('xpath=//*[@id="menuform:frm_rel_custo_estoque"]/a'))
+                url_estoque = "https://app.mentorasolucoes.com.br/Voti-1.0.7/relatorios_base/frm_rel_custo_estoque.xhtml"
+                page.goto(url_estoque, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(1000)
                 btn_est = page.locator('xpath=//button[.//span[normalize-space()="Exportar"]]')
                 with page.expect_download(timeout=150000) as d:
@@ -216,11 +215,12 @@ def extrair_dados(cliente_config, data_inicial, data_final):
                 arquivos["estoque_excel"] = str(estoque_path)
             except Exception as e:
                 print(f"[ERRO SCRAPER ESTOQUE] {e}")
- 
+
             # CLIENTES NOVOS PDF
             try:
                 print("[SCRAPER] Baixando Clientes Novos PDF")
-                safe_click(page.locator('xpath=//*[@id="menuform:um_reltorios_cliente_periodo"]/a/span'))
+                url_clientes = "https://app.mentorasolucoes.com.br/Voti-1.0.7/relatorios_base/frm_rel_clientes_por_periodo.xhtml"
+                page.goto(url_clientes, wait_until="domcontentloaded", timeout=60000)
                 fill_dates(page, "frmRelatorio", data_inicial, data_final)
                 pdf_btn_cli = first_visible(page, ['xpath=//*[@id="frmRelatorio:j_idt130"]', 'xpath=//button[contains(.,"Imprimir")]'])
                 arquivos["clientes_pdf"] = capture_pdf_via_print_button(page, context, pdf_btn_cli, f"clientes_{cliente_id}.pdf")
